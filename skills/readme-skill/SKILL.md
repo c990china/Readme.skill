@@ -840,14 +840,19 @@ if [ -f "$CURSOR_GLOBAL" ]; then
 
   # 只抽元数据，不输出完整对话正文：name / subtitle / date / workspace /
   # changed lines / tracked repos. Use this as cursor_corpus and project signal.
+  # 时间窗口模式下先按本地日期过滤，再截断样本；时间戳缺失时 date 留空，
+  # 不参与月度统计（只作为 all-time 上下文），避免用 1970 之类假日期污染窗口。
   sqlite3 "file:$CURSOR_GLOBAL?mode=ro&immutable=1" \
     "SELECT value FROM ItemTable WHERE key = 'composer.composerHeaders';" 2>/dev/null \
-    | jq -r '
+    | jq -r --arg start "${REPORT_START:-}" --arg end "${REPORT_END_EXCL:-}" '
         (.allComposers // [])[]
+        | ((.createdAt // .lastUpdatedAt) // null) as $ms
+        | (if $ms == null then "" else (try ($ms / 1000 | localtime | strftime("%Y-%m-%d")) catch "") end) as $day
+        | select($start == "" or ($day != "" and $day >= $start and $day < $end))
         | [
             (.name // ""),
             (.subtitle // ""),
-            ((.createdAt // .lastUpdatedAt // 0) / 1000 | strftime("%Y-%m-%d")),
+            $day,
             (.workspaceIdentifier.uri.fsPath // .workspaceIdentifier.uri.path // ""),
             (.totalLinesAdded // 0),
             (.totalLinesRemoved // 0),
